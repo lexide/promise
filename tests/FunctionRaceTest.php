@@ -1,159 +1,121 @@
 <?php
 
-namespace React\Promise;
+namespace Lexide\Promise\Test;
 
-use Exception;
+use Lexide\Promise\Deferred;
+use Lexide\Promise\Internal\RejectedPromise;
+use Lexide\Promise\PromiseInterface;
+use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
+use PHPUnit\Framework\TestCase;
+use function Lexide\Promise\race;
 
 class FunctionRaceTest extends TestCase
 {
-    /** @test */
-    public function shouldReturnForeverPendingPromiseForEmptyInput(): void
+    use MockeryPHPUnitIntegration;
+
+    public function testFulfillsOnFirstInitialFulfilledItem()
     {
-        race(
-            []
-        )->then($this->expectCallableNever(), $this->expectCallableNever());
+        $promise = \Mockery::mock(PromiseInterface::class);
+        $promise->shouldReceive("then")->andReturnSelf();
+        $promise->shouldReceive("finally")->andReturnSelf();
+
+        $result = "foo";
+
+        $racePromise = race([$promise, $promise, $promise, $result, $promise]);
+        $fulfillCalled = false;
+        $racePromise->then(function ($value) use (&$fulfillCalled, $result) {
+            $fulfillCalled = true;
+            $this->assertSame($result, $value);
+        });
+        $this->assertTrue($fulfillCalled);
+
     }
 
-    /** @test */
-    public function shouldResolveValuesArray(): void
+    public function testFulfillsOnFirstFulfilledItem()
     {
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with(self::identicalTo(1));
+        $deferred1 = new Deferred();
+        $deferred2 = new Deferred();
+        $deferred3 = new Deferred();
 
-        race(
-            [1, 2, 3]
-        )->then($mock);
+        $result = "baz";
+
+        $racePromise = race([$deferred1->promise(), $deferred2->promise(), $deferred3->promise()]);
+        $fulfillCalled = false;
+        $racePromise->then(function ($value) use (&$fulfillCalled, $result) {
+            $fulfillCalled = true;
+            $this->assertSame($result, $value);
+        });
+        $this->assertFalse($fulfillCalled);
+        $deferred3->resolve($result);
+        $this->assertTrue($fulfillCalled);
+        $deferred1->resolve("foo");
+        $deferred2->resolve("bar");
     }
 
-    /** @test */
-    public function shouldResolvePromisesArray(): void
+    public function testRejectsForFirstInitialRejectedItem()
     {
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with(self::identicalTo(2));
+        $promise = \Mockery::mock(PromiseInterface::class);
+        $promise->shouldReceive("then")->andReturnSelf();
+        $promise->shouldReceive("finally")->andReturnSelf();
 
-        $d1 = new Deferred();
-        $d2 = new Deferred();
-        $d3 = new Deferred();
+        $message = "foo";
+        $rejected = new RejectedPromise(new \Exception($message));
 
-        race(
-            [$d1->promise(), $d2->promise(), $d3->promise()]
-        )->then($mock);
-
-        $d2->resolve(2);
-
-        $d1->resolve(1);
-        $d3->resolve(3);
+        $racePromise = race([$promise, $rejected, $promise, $promise, $promise]);
+        $rejectedCalled = false;
+        $racePromise->catch(function ($reason) use (&$rejectedCalled, $message) {
+            $rejectedCalled = true;
+            $this->assertSame($message, $reason->getMessage());
+        });
+        $this->assertTrue($rejectedCalled);
     }
 
-    /** @test */
-    public function shouldResolveSparseArrayInput(): void
+    public function testRejectsOnFirstRejectedItem()
     {
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with(self::identicalTo(null));
+        $deferred1 = new Deferred();
+        $deferred2 = new Deferred();
+        $deferred3 = new Deferred();
 
-        race(
-            [null, 1, null, 2, 3]
-        )->then($mock);
+        $message = "bar";
+
+        $racePromise = race([$deferred1->promise(), $deferred2->promise(), $deferred3->promise()]);
+        $rejectedCalled = false;
+        $racePromise->catch(function ($reason) use (&$rejectedCalled, $message) {
+            $rejectedCalled = true;
+            $this->assertSame($message, $reason->getMessage());
+        });
+        $this->assertFalse($rejectedCalled);
+        $deferred2->reject(new \Exception($message));
+        $this->assertTrue($rejectedCalled);
+        $deferred1->reject(new \Exception("foo"));
+        $deferred3->reject(new \Exception("baz"));
     }
 
-    /** @test */
-    public function shouldResolveValuesGenerator(): void
+    public function testNeverResolvesWhenPassedNoItems()
     {
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with(self::identicalTo(1));
+        $resolved = false;
+        $callback = function () use (&$resolved) {
+            $resolved = true;
+        };
 
-        $gen = (function () {
-            for ($i = 1; $i <= 3; ++$i) {
-                yield $i;
-            }
-        })();
+        race([])->then($callback, $callback);
+        $this->assertFalse($resolved);
 
-        race($gen)->then($mock);
     }
 
-    /** @test */
-    public function shouldResolveValuesInfiniteGenerator(): void
+    public function testCancelPropagatesToAllItems()
     {
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with(self::identicalTo(1));
+        $promises = [];
+        for ($i = 0; $i < 4; ++$i) {
+            $promise = \Mockery::mock(PromiseInterface::class);
+            $promise->shouldReceive("then")->andReturnSelf();
+            $promise->shouldReceive("finally")->andReturnSelf();
+            $promise->shouldReceive("cancel")->once();
+            $promises[] = $promise;
+        }
 
-        $gen = (function () {
-            for ($i = 1; ; ++$i) {
-                yield $i;
-            }
-        })();
-
-        race($gen)->then($mock);
+        $allPromise = race($promises);
+        $allPromise->cancel();
     }
 
-    /** @test */
-    public function shouldRejectIfFirstSettledPromiseRejects(): void
-    {
-        $exception = new Exception();
-
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with(self::identicalTo($exception));
-
-        $d1 = new Deferred();
-        $d2 = new Deferred();
-        $d3 = new Deferred();
-
-        race(
-            [$d1->promise(), $d2->promise(), $d3->promise()]
-        )->then($this->expectCallableNever(), $mock);
-
-        $d2->reject($exception);
-
-        $d1->resolve(1);
-        $d3->resolve(3);
-    }
-
-    /** @test */
-    public function shouldCancelInputArrayPromises(): void
-    {
-        $promise1 = new Promise(function () {}, $this->expectCallableOnce());
-        $promise2 = new Promise(function () {}, $this->expectCallableOnce());
-
-        race([$promise1, $promise2])->cancel();
-    }
-
-    /** @test */
-    public function shouldNotCancelOtherPendingInputArrayPromisesIfOnePromiseFulfills(): void
-    {
-        $deferred = new Deferred($this->expectCallableNever());
-        $deferred->resolve(null);
-
-        $promise2 = new Promise(function () {}, $this->expectCallableNever());
-
-        race([$deferred->promise(), $promise2])->cancel();
-    }
-
-    /** @test */
-    public function shouldNotCancelOtherPendingInputArrayPromisesIfOnePromiseRejects(): void
-    {
-        $deferred = new Deferred($this->expectCallableNever());
-        $deferred->reject(new Exception());
-
-        $promise2 = new Promise(function () {}, $this->expectCallableNever());
-
-        race([$deferred->promise(), $promise2])->cancel();
-    }
 }

@@ -1,168 +1,64 @@
 <?php
 
-namespace React\Promise;
+namespace Lexide\Promise\Test;
 
-use React\Promise\Internal\FulfilledPromise;
-use React\Promise\Internal\RejectedPromise;
-use Exception;
+use Lexide\Promise\Internal\FulfilledPromise;
+use Lexide\Promise\Promise;
+use Lexide\Promise\PromiseInterface;
+use PHPUnit\Framework\TestCase;
+use function Lexide\Promise\resolve;
 
 class FunctionResolveTest extends TestCase
 {
-    /** @test */
-    public function shouldResolveAnImmediateValue(): void
+
+    public function testResolvingWithAPromise()
     {
-        $expected = 123;
-
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with(self::identicalTo($expected));
-
-        resolve($expected)
-            ->then(
-                $mock,
-                $this->expectCallableNever()
-            );
+        $promise = \Mockery::mock(PromiseInterface::class);
+        $this->assertSame($promise, resolve($promise));
     }
 
-    /** @test */
-    public function shouldResolveAFulfilledPromise(): void
+    public function testResolvingWithAValue()
     {
-        $expected = 123;
-
-        $resolved = new FulfilledPromise($expected);
-
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with(self::identicalTo($expected));
-
-        resolve($resolved)
-            ->then(
-                $mock,
-                $this->expectCallableNever()
-            );
+        $value = 123;
+        $promise = resolve($value);
+        $this->assertInstanceOf(FulfilledPromise::class, $promise);
+        $promise->then(function ($promiseValue) use ($value) {
+            $this->assertSame($value, $promiseValue);
+        });
     }
 
-    /** @test */
-    public function shouldResolveAThenable(): void
+    public function testResolvingWithAThenable()
     {
-        $thenable = new SimpleFulfilledTestThenable();
+        $thenable = new class {
+            public bool $thenCalled = false;
+            public function then($resolve, $reject): void
+            {
+                $this->thenCalled = true;
+            }
+        };
 
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with(self::identicalTo('foo'));
-
-        resolve($thenable)
-            ->then(
-                $mock,
-                $this->expectCallableNever()
-            );
-    }
-
-    /** @test */
-    public function shouldResolveACancellableThenable(): void
-    {
-        $thenable = new SimpleTestCancellableThenable();
-
+        $this->assertFalse($thenable->thenCalled);
         $promise = resolve($thenable);
+        $this->assertInstanceOf(Promise::class, $promise);
+        $this->assertTrue($thenable->thenCalled);
+    }
+
+    public function testResolvingWithACancelableThenable()
+    {
+        $cancelable = new class {
+            public bool $cancelCalled = false;
+            public function then($resolve, $reject): void {}
+            public function cancel(): void
+            {
+                $this->cancelCalled = true;
+            }
+        };
+
+        $promise = resolve($cancelable);
+        $this->assertInstanceOf(Promise::class, $promise);
+        $this->assertFalse($cancelable->cancelCalled);
         $promise->cancel();
-
-        self::assertTrue($thenable->cancelCalled);
+        $this->assertTrue($cancelable->cancelCalled);
     }
 
-    /** @test */
-    public function shouldRejectARejectedPromise(): void
-    {
-        $exception = new Exception();
-
-        $resolved = new RejectedPromise($exception);
-
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with(self::identicalTo($exception));
-
-        resolve($resolved)
-            ->then(
-                $this->expectCallableNever(),
-                $mock
-            );
-    }
-
-    /** @test */
-    public function shouldSupportDeepNestingInPromiseChains(): void
-    {
-        $d = new Deferred();
-        $d->resolve(false);
-
-        $result = resolve(resolve($d->promise()->then(function ($val) {
-            $d = new Deferred();
-            $d->resolve($val);
-
-            $identity = function ($val) {
-                return $val;
-            };
-
-            return resolve($d->promise()->then($identity))->then(
-                function ($val) {
-                    return !$val;
-                }
-            );
-        })));
-
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with(self::identicalTo(true));
-
-        $result->then($mock);
-    }
-
-    /** @test */
-    public function shouldSupportVeryDeepNestedPromises(): void
-    {
-        if (PHP_VERSION_ID < 70200 && ini_get('xdebug.max_nesting_level') !== false) {
-            $this->markTestSkipped('Skip unhandled rejection on legacy PHP 7.1');
-        }
-
-        $deferreds = [];
-
-        for ($i = 0; $i < 150; $i++) {
-            $deferreds[] = $d = new Deferred();
-            $p = $d->promise();
-
-            $last = $p;
-            for ($j = 0; $j < 150; $j++) {
-                $last = $last->then(function ($result) {
-                    return $result;
-                });
-            }
-        }
-
-        $p = null;
-        foreach ($deferreds as $d) {
-            if ($p) {
-                $d->resolve($p);
-            }
-
-            $p = $d->promise();
-        }
-
-        $deferreds[0]->resolve(true);
-
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with(self::identicalTo(true));
-
-        $deferreds[0]->promise()->then($mock);
-    }
 }

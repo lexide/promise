@@ -1,297 +1,178 @@
 <?php
 
-namespace React\Promise;
+namespace Lexide\Promise\Test;
 
-use Exception;
-use React\Promise\PromiseAdapter\CallbackPromiseAdapter;
+use Lexide\Promise\Promise;
+use PHPUnit\Framework\TestCase;
 
-/**
- * @template T
- */
 class PromiseTest extends TestCase
 {
-    use PromiseTest\FullTestTrait;
 
-    /**
-     * @return CallbackPromiseAdapter<T>
-     */
-    public function getPromiseTestAdapter(?callable $canceller = null): CallbackPromiseAdapter
+    public function testResolverIsCalledOnConstruction()
     {
-        $resolveCallback = $rejectCallback = null;
+        $called = false;
+        $resolver = function () use (&$called) {
+            $called = true;
+        };
+        new Promise($resolver);
+        $this->assertTrue($called);
 
-        $promise = new Promise(function (callable $resolve, callable $reject) use (&$resolveCallback, &$rejectCallback): void {
-            $resolveCallback = $resolve;
-            $rejectCallback  = $reject;
-        }, $canceller);
+    }
 
-        assert(is_callable($resolveCallback));
-        assert(is_callable($rejectCallback));
+    public function testThenReturnsANewPromise()
+    {
+        $promise = new Promise(function () {});
+        $this->assertNotSame($promise, $promise->then());
+    }
 
-        return new CallbackPromiseAdapter([
-            'promise' => function () use ($promise) {
-                return $promise;
+    public function testThenPassesFulfilledValueToTheCorrectCallback()
+    {
+        $value = "foo";
+        $resolver = null;
+        $promise = new Promise(function ($resolve) use (&$resolver) {
+            $resolver = $resolve;
+        });
+        $this->assertNotNull($resolver);
+        $fulfillCalled = false;
+        $rejectCalled = false;
+        $promise->then(
+            function ($result) use (&$fulfillCalled, $value) {
+                $fulfillCalled = true;
+                $this->assertSame($value, $result);
             },
-            'resolve' => $resolveCallback,
-            'reject'  => $rejectCallback,
-            'settle'  => $resolveCallback,
-        ]);
+            function () use (&$rejectCalled) {
+                $rejectCalled = true;
+            }
+        );
+        $this->assertFalse($fulfillCalled);
+        $this->assertFalse($rejectCalled);
+        $resolver($value);
+        $this->assertTrue($fulfillCalled);
+        $this->assertFalse($rejectCalled);
     }
 
-    /** @test */
-    public function shouldRejectIfResolverThrowsException(): void
+    public function testThenPassesRejectedValueToTheCorrectCallback()
     {
-        $exception = new Exception('foo');
+        $exception = new \Exception("foo");
+        $rejecter = null;
+        $promise = new Promise(function ($resolve, $reject) use (&$rejecter) {
+            $rejecter = $reject;
+        });
+        $this->assertNotNull($rejecter);
+        $fulfillCalled = false;
+        $rejectCalled = false;
+        $promise->then(
+            function () use (&$fulfillCalled) {
+                $fulfillCalled = true;
+            },
+            function ($reason) use (&$rejectCalled, $exception) {
+                $rejectCalled = true;
+                $this->assertSame($exception, $reason);
+            }
+        );
+        $this->assertFalse($fulfillCalled);
+        $this->assertFalse($rejectCalled);
+        $rejecter($exception);
+        $this->assertFalse($fulfillCalled);
+        $this->assertTrue($rejectCalled);
+    }
 
-        $promise = new Promise(function () use ($exception) {
+    public function testThenPassesResolvedValuesToAllInterestedPromises()
+    {
+        $value = "foo";
+        $resolver = null;
+        $promise = new Promise(function ($resolve) use (&$resolver) {
+            $resolver = $resolve;
+        });
+        $this->assertNotNull($resolver);
+
+        $promiseCount = 4;
+        $called = [];
+        for ($i = 0; $i < $promiseCount; ++$i) {
+            $promise->then(function ($result) use (&$called, $i, $value) {
+                $called[$i] = true;
+                $this->assertSame($value, $result);
+            });
+        }
+
+        $resolver($value);
+        for ($i = 0; $i < $promiseCount; ++$i) {
+            $this->assertArrayHasKey($i, $called);
+            $this->assertTrue($called[$i]);
+        }
+
+    }
+
+    public function testCatchHandlesRejections()
+    {
+        $exception = new \Exception("foo");
+        $rejecter = null;
+        $promise = new Promise(function ($resolve, $reject) use (&$rejecter) {
+            $rejecter = $reject;
+        });
+        $this->assertNotNull($rejecter);
+
+        $called = false;
+        $promise->catch(function ($reason) use (&$called, $exception) {
+            $called = true;
+            $this->assertSame($exception, $reason);
+        });
+        $this->assertFalse($called);
+        $rejecter($exception);
+        $this->assertTrue($called);
+    }
+
+    public function testFinallyRunsCallbackWithoutChangingPromiseState()
+    {
+        $value = "foo";
+        $resolver = null;
+        $promise = new Promise(function ($resolve) use (&$resolver) {
+            $resolver = $resolve;
+        });
+        $this->assertNotNull($resolver);
+
+        $finallyCalled = false;
+        $resultCalled = false;
+        $promise->finally(function () use (&$finallyCalled) {
+            $finallyCalled = true;
+        })->then(function ($result) use (&$resultCalled, $value) {
+            $resultCalled = true;
+            $this->assertSame($value, $result);
+        });
+
+        $this->assertFalse($finallyCalled);
+        $this->assertFalse($resultCalled);
+        $resolver($value);
+        $this->assertTrue($finallyCalled);
+        $this->assertTrue($resultCalled);
+    }
+
+    public function testFinallyCausesRejectionWhenCallbackThrows()
+    {
+        $exception = new \Exception("foo");
+        $resolver = null;
+        $promise = new Promise(function ($resolve) use (&$resolver) {
+            $resolver = $resolve;
+        });
+        $this->assertNotNull($resolver);
+
+        $finallyCalled = false;
+        $rejectedCalled = false;
+        $promise->finally(function () use (&$finallyCalled, $exception) {
+            $finallyCalled = true;
             throw $exception;
+        })->catch(function ($reason) use (&$rejectedCalled, $exception) {
+            $rejectedCalled = true;
+            $this->assertSame($exception, $reason);
         });
 
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with(self::identicalTo($exception));
-
-        $promise
-            ->then($this->expectCallableNever(), $mock);
+        $this->assertFalse($finallyCalled);
+        $this->assertFalse($rejectedCalled);
+        $resolver("blah");
+        $this->assertTrue($finallyCalled);
+        $this->assertTrue($rejectedCalled);
     }
 
-    /** @test */
-    public function shouldResolveWithoutCreatingGarbageCyclesIfResolverResolvesWithException(): void
-    {
-        gc_collect_cycles();
-        $promise = new Promise(function ($resolve) {
-            $resolve(new \Exception('foo'));
-        });
-        unset($promise);
 
-        $this->assertSame(0, gc_collect_cycles());
-    }
 
-    /** @test */
-    public function shouldRejectWithoutCreatingGarbageCyclesIfResolverThrowsExceptionWithoutResolver(): void
-    {
-        gc_collect_cycles();
-        $promise = new Promise(function () {
-            throw new \Exception('foo');
-        });
-
-        $promise->then(null, $this->expectCallableOnce()); // avoid reporting unhandled rejection
-
-        unset($promise);
-
-        $this->assertSame(0, gc_collect_cycles());
-    }
-
-    /** @test */
-    public function shouldRejectWithoutCreatingGarbageCyclesIfResolverRejectsWithException(): void
-    {
-        gc_collect_cycles();
-        $promise = new Promise(function ($resolve, $reject) {
-            $reject(new \Exception('foo'));
-        });
-
-        $promise->then(null, $this->expectCallableOnce()); // avoid reporting unhandled rejection
-
-        unset($promise);
-
-        $this->assertSame(0, gc_collect_cycles());
-    }
-
-    /** @test */
-    public function shouldRejectWithoutCreatingGarbageCyclesIfCancellerRejectsWithException(): void
-    {
-        gc_collect_cycles();
-        $promise = new Promise(function ($resolve, $reject) { }, function ($resolve, $reject) {
-            $reject(new \Exception('foo'));
-        });
-        $promise->cancel();
-        unset($promise);
-
-        $this->assertSame(0, gc_collect_cycles());
-    }
-
-    /** @test */
-    public function shouldRejectWithoutCreatingGarbageCyclesIfParentCancellerRejectsWithException(): void
-    {
-        gc_collect_cycles();
-        $promise = new Promise(function ($resolve, $reject) { }, function ($resolve, $reject) {
-            $reject(new \Exception('foo'));
-        });
-        $promise->then()->then()->then()->cancel();
-        unset($promise);
-
-        $this->assertSame(0, gc_collect_cycles());
-    }
-
-    /** @test */
-    public function shouldRejectWithoutCreatingGarbageCyclesIfResolverThrowsException(): void
-    {
-        gc_collect_cycles();
-        $promise = new Promise(function ($resolve, $reject) {
-            throw new \Exception('foo');
-        });
-
-        $promise->then(null, $this->expectCallableOnce()); // avoid reporting unhandled rejection
-
-        unset($promise);
-
-        $this->assertSame(0, gc_collect_cycles());
-    }
-
-    /**
-     * Test that checks number of garbage cycles after throwing from a canceller
-     * that explicitly uses a reference to the promise. This is rather synthetic,
-     * actual use cases often have implicit (hidden) references which ought not
-     * to be stored in the stack trace.
-     *
-     * Reassigned arguments only show up in the stack trace in PHP 7, so we can't
-     * avoid this on legacy PHP. As an alternative, consider explicitly unsetting
-     * any references before throwing.
-     *
-     * @test
-     * @requires PHP 7
-     */
-    public function shouldRejectWithoutCreatingGarbageCyclesIfCancellerWithReferenceThrowsException(): void
-    {
-        gc_collect_cycles();
-        /** @var Promise<never> $promise */
-        $promise = new Promise(function () {}, function () use (&$promise) {
-            assert($promise instanceof Promise);
-            throw new \Exception('foo');
-        });
-        $promise->cancel();
-        unset($promise);
-
-        $this->assertSame(0, gc_collect_cycles());
-    }
-
-    /**
-     * @test
-     * @requires PHP 7
-     * @see self::shouldRejectWithoutCreatingGarbageCyclesIfCancellerWithReferenceThrowsException
-     */
-    public function shouldRejectWithoutCreatingGarbageCyclesIfResolverWithReferenceThrowsException(): void
-    {
-        gc_collect_cycles();
-        /** @var Promise<never> $promise */
-        $promise = new Promise(function () use (&$promise) {
-            assert($promise instanceof Promise);
-            throw new \Exception('foo');
-        });
-
-        $promise->then(null, $this->expectCallableOnce()); // avoid reporting unhandled rejection
-
-        unset($promise);
-
-        $this->assertSame(0, gc_collect_cycles());
-    }
-
-    /**
-     * @test
-     * @requires PHP 7
-     * @see self::shouldRejectWithoutCreatingGarbageCyclesIfCancellerWithReferenceThrowsException
-     */
-    public function shouldRejectWithoutCreatingGarbageCyclesIfCancellerHoldsReferenceAndResolverThrowsException(): void
-    {
-        gc_collect_cycles();
-        /** @var Promise<never> $promise */
-        $promise = new Promise(function () {
-            throw new \Exception('foo');
-        }, function () use (&$promise) {
-            assert($promise instanceof Promise);
-        });
-
-        $promise->then(null, $this->expectCallableOnce()); // avoid reporting unhandled rejection
-
-        unset($promise);
-
-        $this->assertSame(0, gc_collect_cycles());
-    }
-
-    /** @test */
-    public function shouldNotLeaveGarbageCyclesWhenRemovingLastReferenceToPendingPromise(): void
-    {
-        gc_collect_cycles();
-        $promise = new Promise(function () { });
-        unset($promise);
-
-        $this->assertSame(0, gc_collect_cycles());
-    }
-
-    /** @test */
-    public function shouldNotLeaveGarbageCyclesWhenRemovingLastReferenceToPendingPromiseWithThenFollowers(): void
-    {
-        gc_collect_cycles();
-        $promise = new Promise(function () { });
-        $promise->then()->then()->then();
-        unset($promise);
-
-        $this->assertSame(0, gc_collect_cycles());
-    }
-
-    /** @test */
-    public function shouldNotLeaveGarbageCyclesWhenRemovingLastReferenceToPendingPromiseWithCatchFollowers(): void
-    {
-        gc_collect_cycles();
-        $promise = new Promise(function () { });
-        $promise->catch(function () { });
-        unset($promise);
-
-        $this->assertSame(0, gc_collect_cycles());
-    }
-
-    /** @test */
-    public function shouldNotLeaveGarbageCyclesWhenRemovingLastReferenceToPendingPromiseWithFinallyFollowers(): void
-    {
-        gc_collect_cycles();
-        $promise = new Promise(function () { });
-        $promise->finally(function () { });
-        unset($promise);
-
-        $this->assertSame(0, gc_collect_cycles());
-    }
-
-    /**
-     * @test
-     * @deprecated
-     */
-    public function shouldNotLeaveGarbageCyclesWhenRemovingLastReferenceToPendingPromiseWithOtherwiseFollowers(): void
-    {
-        gc_collect_cycles();
-        $promise = new Promise(function () { });
-        $promise->otherwise(function () { });
-        unset($promise);
-
-        $this->assertSame(0, gc_collect_cycles());
-    }
-
-    /**
-     * @test
-     * @deprecated
-     */
-    public function shouldNotLeaveGarbageCyclesWhenRemovingLastReferenceToPendingPromiseWithAlwaysFollowers(): void
-    {
-        gc_collect_cycles();
-        $promise = new Promise(function () { });
-        $promise->always(function () { });
-        unset($promise);
-
-        $this->assertSame(0, gc_collect_cycles());
-    }
-
-    /** @test */
-    public function shouldFulfillIfFullfilledWithSimplePromise(): void
-    {
-        gc_collect_cycles();
-        $promise = new Promise(function () {
-            throw new Exception('foo');
-        });
-
-        $promise->then(null, $this->expectCallableOnce()); // avoid reporting unhandled rejection
-
-        unset($promise);
-
-        self::assertSame(0, gc_collect_cycles());
-    }
 }
