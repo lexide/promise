@@ -1,5 +1,27 @@
 # Changelog
 
+## 4.0.0 (2026-12-16)
+
+Fork into the Lexide organisation
+
+*   Remove `final` from all classes and change `private` to `protected`.
+*   Prevent unhandled rejections from outputting to the error log or exiting the application.
+*   All thrown exceptions are `PromiseExceptions`.
+*   Remove support for EOL 
+*   Remove PHPStan and correct method doc blocks.
+*   Remove deprecated `otherwise` and `always` methods
+*   Refactored tests to be more unit based
+
+
+## 3.3.0 (2025-08-19)
+
+*   Feature: Improve PHP 8.5+ support by avoiding deprecated switch case syntax.
+    (#264 by @theodorejb)
+
+*   Feature: Run tests on PHP 8.4 and update test environment.
+    (#271 by @clue)
+
+
 ## 3.2.0 (2024-05-24)
 
 *   Feature: Improve PHP 8.4+ support by avoiding implicitly nullable type declarations.
