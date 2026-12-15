@@ -1,38 +1,37 @@
 <?php
 
-namespace React\Promise\Internal;
+namespace Lexide\Promise\Internal;
 
-use React\Promise\PromiseInterface;
-use function React\Promise\resolve;
+use Lexide\Promise\Exception\PromiseException;
+use Lexide\Promise\PromiseInterface;
+use function Lexide\Promise\resolve;
 
-/**
- * @internal
- *
- * @template T
- * @template-implements PromiseInterface<T>
- */
-final class FulfilledPromise implements PromiseInterface
+class FulfilledPromise implements PromiseInterface
 {
-    /** @var T */
-    private $value;
 
     /**
-     * @param T $value
-     * @throws \InvalidArgumentException
+     * @var mixed
      */
-    public function __construct($value = null)
+    protected $value;
+
+    /**
+     * @param mixed $value
+     * @throws PromiseException
+     */
+    public function __construct(mixed $value = null)
     {
         if ($value instanceof PromiseInterface) {
-            throw new \InvalidArgumentException('You cannot create React\Promise\FulfilledPromise with a promise. Use React\Promise\resolve($promiseOrValue) instead.');
+            throw new PromiseException(
+                "You cannot create Lexide\\Promise\\Internal\\FulfilledPromise with a promise. " .
+                "Use Lexide\\Promise\\resolve(\$promiseOrValue) instead."
+            );
         }
 
         $this->value = $value;
     }
 
     /**
-     * @template TFulfilled
-     * @param ?(callable((T is void ? null : T)): (PromiseInterface<TFulfilled>|TFulfilled)) $onFulfilled
-     * @return PromiseInterface<($onFulfilled is null ? T : TFulfilled)>
+     * {@inheritDoc}
      */
     public function then(?callable $onFulfilled = null, ?callable $onRejected = null): PromiseInterface
     {
@@ -41,9 +40,6 @@ final class FulfilledPromise implements PromiseInterface
         }
 
         try {
-            /**
-             * @var PromiseInterface<T>|T $result
-             */
             $result = $onFulfilled($this->value);
             return resolve($result);
         } catch (\Throwable $exception) {
@@ -51,40 +47,32 @@ final class FulfilledPromise implements PromiseInterface
         }
     }
 
+    /**
+     * {@inheritDoc}
+     */
     public function catch(callable $onRejected): PromiseInterface
     {
         return $this;
     }
 
+    /**
+     * {@inheritDoc}
+     */
     public function finally(callable $onFulfilledOrRejected): PromiseInterface
     {
         return $this->then(function ($value) use ($onFulfilledOrRejected): PromiseInterface {
-            /** @var T $value */
             return resolve($onFulfilledOrRejected())->then(function () use ($value) {
                 return $value;
             });
         });
     }
 
+    /**
+     * {@inheritDoc}
+     */
     public function cancel(): void
     {
+        // no-op
     }
 
-    /**
-     * @deprecated 3.0.0 Use `catch()` instead
-     * @see self::catch()
-     */
-    public function otherwise(callable $onRejected): PromiseInterface
-    {
-        return $this->catch($onRejected);
-    }
-
-    /**
-     * @deprecated 3.0.0 Use `finally()` instead
-     * @see self::finally()
-     */
-    public function always(callable $onFulfilledOrRejected): PromiseInterface
-    {
-        return $this->finally($onFulfilledOrRejected);
-    }
 }

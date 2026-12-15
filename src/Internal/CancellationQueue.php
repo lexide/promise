@@ -1,18 +1,23 @@
 <?php
 
-namespace React\Promise\Internal;
+namespace Lexide\Promise\Internal;
 
-/**
- * @internal
- */
-final class CancellationQueue
+class CancellationQueue
 {
-    /** @var bool */
-    private $started = false;
 
-    /** @var object[] */
-    private $queue = [];
+    /**
+     * @var bool
+     */
+    protected $started = false;
 
+    /**
+     * @var object[]
+     */
+    protected $queue = [];
+
+    /**
+     * @throws \Throwable
+     */
     public function __invoke(): void
     {
         if ($this->started) {
@@ -25,25 +30,29 @@ final class CancellationQueue
 
     /**
      * @param mixed $cancellable
+     * @throws \Throwable
      */
-    public function enqueue($cancellable): void
+    public function enqueue(mixed $cancellable): void
     {
-        if (!\is_object($cancellable) || !\method_exists($cancellable, 'then') || !\method_exists($cancellable, 'cancel')) {
+        if (!is_object($cancellable) || !method_exists($cancellable, 'then') || !method_exists($cancellable, 'cancel')) {
             return;
         }
 
-        $length = \array_push($this->queue, $cancellable);
+        $length = array_push($this->queue, $cancellable);
 
         if ($this->started && 1 === $length) {
             $this->drain();
         }
     }
 
-    private function drain(): void
+    /**
+     * @throws \Throwable
+     */
+    protected function drain(): void
     {
-        for ($i = \key($this->queue) ?? 0; isset($this->queue[$i]); $i++) {
+        for ($i = key($this->queue) ?? 0; isset($this->queue[$i]); $i++) {
             $cancellable = $this->queue[$i];
-            assert(\method_exists($cancellable, 'cancel'));
+            assert(method_exists($cancellable, 'cancel'));
 
             $exception = null;
 
