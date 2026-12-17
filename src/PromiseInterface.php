@@ -1,10 +1,9 @@
 <?php
 
-namespace React\Promise;
+namespace Lexide\Promise;
 
-/**
- * @template-covariant T
- */
+use Lexide\Promise\Exception\PromiseException;
+
 interface PromiseInterface
 {
     /**
@@ -31,11 +30,10 @@ interface PromiseInterface
      *  2. `$onFulfilled` and `$onRejected` will never be called more
      *      than once.
      *
-     * @template TFulfilled
-     * @template TRejected
-     * @param ?(callable((T is void ? null : T)): (PromiseInterface<TFulfilled>|TFulfilled)) $onFulfilled
-     * @param ?(callable(\Throwable): (PromiseInterface<TRejected>|TRejected)) $onRejected
-     * @return PromiseInterface<($onRejected is null ? ($onFulfilled is null ? T : TFulfilled) : ($onFulfilled is null ? T|TRejected : TFulfilled|TRejected))>
+     * @param ?callable $onFulfilled
+     * @param ?callable $onRejected
+     * @return PromiseInterface
+     * @throws PromiseException
      */
     public function then(?callable $onFulfilled = null, ?callable $onRejected = null): PromiseInterface;
 
@@ -49,10 +47,9 @@ interface PromiseInterface
      * Additionally, you can type hint the `$reason` argument of `$onRejected` to catch
      * only specific errors.
      *
-     * @template TThrowable of \Throwable
-     * @template TRejected
-     * @param callable(TThrowable): (PromiseInterface<TRejected>|TRejected) $onRejected
-     * @return PromiseInterface<T|TRejected>
+     * @param callable $onRejected
+     * @return PromiseInterface
+     * @throws PromiseException
      */
     public function catch(callable $onRejected): PromiseInterface;
 
@@ -98,8 +95,9 @@ interface PromiseInterface
      *     ->finally('cleanup');
      * ```
      *
-     * @param callable(): (void|PromiseInterface<void>) $onFulfilledOrRejected
-     * @return PromiseInterface<T>
+     * @param callable $onFulfilledOrRejected
+     * @return PromiseInterface
+     * @throws PromiseException
      */
     public function finally(callable $onFulfilledOrRejected): PromiseInterface;
 
@@ -110,43 +108,8 @@ interface PromiseInterface
      * Once a promise is settled (either fulfilled or rejected), calling `cancel()` on
      * a promise has no effect.
      *
-     * @return void
+     * @throws PromiseException
      */
     public function cancel(): void;
 
-    /**
-     * [Deprecated] Registers a rejection handler for a promise.
-     *
-     * This method continues to exist only for BC reasons and to ease upgrading
-     * between versions. It is an alias for:
-     *
-     * ```php
-     * $promise->catch($onRejected);
-     * ```
-     *
-     * @template TThrowable of \Throwable
-     * @template TRejected
-     * @param callable(TThrowable): (PromiseInterface<TRejected>|TRejected) $onRejected
-     * @return PromiseInterface<T|TRejected>
-     * @deprecated 3.0.0 Use catch() instead
-     * @see self::catch()
-     */
-    public function otherwise(callable $onRejected): PromiseInterface;
-
-    /**
-     * [Deprecated] Allows you to execute "cleanup" type tasks in a promise chain.
-     *
-     * This method continues to exist only for BC reasons and to ease upgrading
-     * between versions. It is an alias for:
-     *
-     * ```php
-     * $promise->finally($onFulfilledOrRejected);
-     * ```
-     *
-     * @param callable(): (void|PromiseInterface<void>) $onFulfilledOrRejected
-     * @return PromiseInterface<T>
-     * @deprecated 3.0.0 Use finally() instead
-     * @see self::finally()
-     */
-    public function always(callable $onFulfilledOrRejected): PromiseInterface;
 }

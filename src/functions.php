@@ -1,10 +1,12 @@
 <?php
 
-namespace React\Promise;
+namespace Lexide\Promise;
 
-use React\Promise\Exception\CompositeException;
-use React\Promise\Internal\FulfilledPromise;
-use React\Promise\Internal\RejectedPromise;
+use Lexide\Promise\Exception\CompositeException;
+use Lexide\Promise\Exception\PromiseException;
+use Lexide\Promise\Internal\CancellationQueue;
+use Lexide\Promise\Internal\FulfilledPromise;
+use Lexide\Promise\Internal\RejectedPromise;
 
 /**
  * Creates a promise for the supplied `$promiseOrValue`.
@@ -17,25 +19,24 @@ use React\Promise\Internal\RejectedPromise;
  *
  * If `$promiseOrValue` is a promise, it will be returned as is.
  *
- * @template T
- * @param PromiseInterface<T>|T $promiseOrValue
- * @return PromiseInterface<T>
+ * @param mixed $promiseOrValue
+ * @return PromiseInterface
+ * @throws PromiseException
  */
-function resolve($promiseOrValue): PromiseInterface
+function resolve(mixed $promiseOrValue): PromiseInterface
 {
     if ($promiseOrValue instanceof PromiseInterface) {
         return $promiseOrValue;
     }
 
-    if (\is_object($promiseOrValue) && \method_exists($promiseOrValue, 'then')) {
+    if (is_object($promiseOrValue) && method_exists($promiseOrValue, 'then')) {
         $canceller = null;
 
-        if (\method_exists($promiseOrValue, 'cancel')) {
+        if (method_exists($promiseOrValue, 'cancel')) {
             $canceller = [$promiseOrValue, 'cancel'];
             assert(\is_callable($canceller));
         }
 
-        /** @var Promise<T> */
         return new Promise(function (callable $resolve, callable $reject) use ($promiseOrValue): void {
             $promiseOrValue->then($resolve, $reject);
         }, $canceller);
@@ -57,7 +58,8 @@ function resolve($promiseOrValue): PromiseInterface
  * throwing an exception. For example, it allows you to propagate a rejection with
  * the value of another promise.
  *
- * @return PromiseInterface<never>
+ * @param \Throwable $reason
+ * @return PromiseInterface
  */
 function reject(\Throwable $reason): PromiseInterface
 {
@@ -70,20 +72,18 @@ function reject(\Throwable $reason): PromiseInterface
  * will be an array containing the resolution values of each of the items in
  * `$promisesOrValues`.
  *
- * @template T
- * @param iterable<PromiseInterface<T>|T> $promisesOrValues
- * @return PromiseInterface<array<T>>
+ * @param iterable $promisesOrValues
+ * @return PromiseInterface
+ * @throws PromiseException
  */
 function all(iterable $promisesOrValues): PromiseInterface
 {
-    $cancellationQueue = new Internal\CancellationQueue();
+    $cancellationQueue = new CancellationQueue();
 
-    /** @var Promise<array<T>> */
     return new Promise(function (callable $resolve, callable $reject) use ($promisesOrValues, $cancellationQueue): void {
         $toResolve = 0;
-        /** @var bool */
-        $continue  = true;
-        $values    = [];
+        $continue = true;
+        $values = [];
 
         foreach ($promisesOrValues as $i => $promiseOrValue) {
             $cancellationQueue->enqueue($promiseOrValue);
@@ -104,7 +104,7 @@ function all(iterable $promisesOrValues): PromiseInterface
                 }
             );
 
-            if (!$continue && !\is_array($promisesOrValues)) {
+            if (!$continue && !is_array($promisesOrValues)) {
                 break;
             }
         }
@@ -123,15 +123,14 @@ function all(iterable $promisesOrValues): PromiseInterface
  * The returned promise will become **infinitely pending** if  `$promisesOrValues`
  * contains 0 items.
  *
- * @template T
- * @param iterable<PromiseInterface<T>|T> $promisesOrValues
- * @return PromiseInterface<T>
+ * @param iterable $promisesOrValues
+ * @return PromiseInterface
+ * @throws PromiseException
  */
 function race(iterable $promisesOrValues): PromiseInterface
 {
-    $cancellationQueue = new Internal\CancellationQueue();
+    $cancellationQueue = new CancellationQueue();
 
-    /** @var Promise<T> */
     return new Promise(function (callable $resolve, callable $reject) use ($promisesOrValues, $cancellationQueue): void {
         $continue = true;
 
@@ -142,7 +141,7 @@ function race(iterable $promisesOrValues): PromiseInterface
                 $continue = false;
             });
 
-            if (!$continue && !\is_array($promisesOrValues)) {
+            if (!$continue && !is_array($promisesOrValues)) {
                 break;
             }
         }
@@ -157,22 +156,21 @@ function race(iterable $promisesOrValues): PromiseInterface
  * The returned promise will only reject if *all* items in `$promisesOrValues` are
  * rejected. The rejection value will be an array of all rejection reasons.
  *
- * The returned promise will also reject with a `React\Promise\Exception\LengthException`
+ * The returned promise will also reject with a `Lexide\Promise\Exception\PromiseException`
  * if `$promisesOrValues` contains 0 items.
  *
- * @template T
- * @param iterable<PromiseInterface<T>|T> $promisesOrValues
- * @return PromiseInterface<T>
+ * @param iterable $promisesOrValues
+ * @return PromiseInterface
+ * @throws PromiseException
  */
 function any(iterable $promisesOrValues): PromiseInterface
 {
-    $cancellationQueue = new Internal\CancellationQueue();
+    $cancellationQueue = new CancellationQueue();
 
-    /** @var Promise<T> */
     return new Promise(function (callable $resolve, callable $reject) use ($promisesOrValues, $cancellationQueue): void {
         $toReject = 0;
         $continue = true;
-        $reasons  = [];
+        $reasons = [];
 
         foreach ($promisesOrValues as $i => $promiseOrValue) {
             $cancellationQueue->enqueue($promiseOrValue);
@@ -187,95 +185,49 @@ function any(iterable $promisesOrValues): PromiseInterface
                     $reasons[$i] = $reason;
 
                     if (0 === --$toReject && !$continue) {
-                        $reject(new CompositeException(
-                            $reasons,
-                            'All promises rejected.'
-                        ));
+                        $reject(new CompositeException("All promises rejected.", throwables: $reasons));
                     }
                 }
             );
 
-            if (!$continue && !\is_array($promisesOrValues)) {
+            if (!$continue && !is_array($promisesOrValues)) {
                 break;
             }
         }
 
         $continue = false;
         if ($toReject === 0 && !$reasons) {
-            $reject(new Exception\LengthException(
-                'Must contain at least 1 item but contains only 0 items.'
-            ));
+            $reject(new PromiseException("No items to process"));
         } elseif ($toReject === 0) {
-            $reject(new CompositeException(
-                $reasons,
-                'All promises rejected.'
-            ));
+            $reject(new CompositeException("All promises rejected.", throwables: $reasons));
         }
     }, $cancellationQueue);
 }
 
 /**
- * Sets the global rejection handler for unhandled promise rejections.
- *
- * Note that rejected promises should always be handled similar to how any
- * exceptions should always be caught in a `try` + `catch` block. If you remove
- * the last reference to a rejected promise that has not been handled, it will
- * report an unhandled promise rejection. See also the [`reject()` function](#reject)
- * for more details.
- *
- * The `?callable $callback` argument MUST be a valid callback function that
- * accepts a single `Throwable` argument or a `null` value to restore the
- * default promise rejection handler. The return value of the callback function
- * will be ignored and has no effect, so you SHOULD return a `void` value. The
- * callback function MUST NOT throw or the program will be terminated with a
- * fatal error.
- *
- * The function returns the previous rejection handler or `null` if using the
- * default promise rejection handler.
- *
- * The default promise rejection handler will log an error message plus its
- * stack trace:
- *
- * ```php
- * // Unhandled promise rejection with RuntimeException: Unhandled in example.php:2
- * React\Promise\reject(new RuntimeException('Unhandled'));
- * ```
- *
- * The promise rejection handler may be used to use customize the log message or
- * write to custom log targets. As a rule of thumb, this function should only be
- * used as a last resort and promise rejections are best handled with either the
- * [`then()` method](#promiseinterfacethen), the
- * [`catch()` method](#promiseinterfacecatch), or the
- * [`finally()` method](#promiseinterfacefinally).
- * See also the [`reject()` function](#reject) for more details.
- *
- * @param callable(\Throwable):void|null $callback
- * @return callable(\Throwable):void|null
+ * @param callable $callback
+ * @param \Throwable $reason
+ * @return bool
+ * @throws PromiseException
  */
-function set_rejection_handler(?callable $callback): ?callable
+function checkExceptionTypeHint(callable $callback, \Throwable $reason): bool
 {
-    static $current = null;
-    $previous = $current;
-    $current = $callback;
+    try {
 
-    return $previous;
-}
+        if (is_array($callback)) {
+            $callbackReflection = new \ReflectionMethod($callback[0], $callback[1]);
+        } elseif (is_object($callback) && !$callback instanceof \Closure) {
+            $callbackReflection = new \ReflectionMethod($callback, '__invoke');
+        } else {
+            assert($callback instanceof \Closure || is_string($callback));
+            $callbackReflection = new \ReflectionFunction($callback);
+        }
 
-/**
- * @internal
- */
-function _checkTypehint(callable $callback, \Throwable $reason): bool
-{
-    if (\is_array($callback)) {
-        $callbackReflection = new \ReflectionMethod($callback[0], $callback[1]);
-    } elseif (\is_object($callback) && !$callback instanceof \Closure) {
-        $callbackReflection = new \ReflectionMethod($callback, '__invoke');
-    } else {
-        assert($callback instanceof \Closure || \is_string($callback));
-        $callbackReflection = new \ReflectionFunction($callback);
+        $parameters = $callbackReflection->getParameters();
+
+    } catch (\ReflectionException $e) {
+        throw new PromiseException("Error checking type hint", previous: $e);
     }
-
-    $parameters = $callbackReflection->getParameters();
 
     if (!isset($parameters[0])) {
         return true;
@@ -297,6 +249,7 @@ function _checkTypehint(callable $callback, \Throwable $reason): bool
             break;
         case $type instanceof \ReflectionIntersectionType:
             $isTypeUnion = false;
+            // no break
         case $type instanceof \ReflectionUnionType:
             $types = $type->getTypes();
             break;
@@ -341,5 +294,5 @@ function _checkTypehint(callable $callback, \Throwable $reason): bool
 
     // If we look for a single match (union) and did not return early, we matched no type and are false
     // If we look for a full match (intersection) and did not return early, we matched all types and are true
-    return $isTypeUnion ? false : true;
+    return !$isTypeUnion;
 }

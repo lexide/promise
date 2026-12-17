@@ -4,9 +4,6 @@ Promise
 A lightweight implementation of
 [CommonJS Promises/A](http://wiki.commonjs.org/wiki/Promises/A) for PHP.
 
-[![CI status](https://github.com/reactphp/promise/workflows/CI/badge.svg)](https://github.com/reactphp/promise/actions)
-[![installs on Packagist](https://img.shields.io/packagist/dt/react/promise?color=blue&label=installs%20on%20Packagist)](https://packagist.org/packages/react/promise)
-
 Table of Contents
 -----------------
 
@@ -24,8 +21,6 @@ Table of Contents
      * [PromiseInterface::catch()](#promiseinterfacecatch)
      * [PromiseInterface::finally()](#promiseinterfacefinally)
      * [PromiseInterface::cancel()](#promiseinterfacecancel)
-     * [~~PromiseInterface::otherwise()~~](#promiseinterfaceotherwise)
-     * [~~PromiseInterface::always()~~](#promiseinterfacealways)
    * [Promise](#promise-2)
    * [Functions](#functions)
      * [resolve()](#resolve)
@@ -33,7 +28,6 @@ Table of Contents
      * [all()](#all)
      * [race()](#race)
      * [any()](#any)
-     * [set_rejection_handler()](#set_rejection_handler)
 4. [Examples](#examples)
    * [How to use Deferred](#how-to-use-deferred)
    * [How promise forwarding works](#how-promise-forwarding-works)
@@ -81,7 +75,7 @@ A deferred represents an operation whose resolution is pending. It has separate
 promise and resolver parts.
 
 ```php
-$deferred = new React\Promise\Deferred();
+$deferred = new Lexide\Promise\Deferred();
 
 $promise = $deferred->promise();
 
@@ -265,32 +259,6 @@ further interest in the results of the operation.
 Once a promise is settled (either fulfilled or rejected), calling `cancel()` on
 a promise has no effect.
 
-#### ~~PromiseInterface::otherwise()~~
-
-> Deprecated since v3.0.0, see [`catch()`](#promiseinterfacecatch) instead.
-
-The `otherwise()` method registers a rejection handler for a promise.
-
-This method continues to exist only for BC reasons and to ease upgrading
-between versions. It is an alias for:
-
-```php
-$promise->catch($onRejected);
-```
-
-#### ~~PromiseInterface::always()~~
-
-> Deprecated since v3.0.0, see [`finally()`](#promiseinterfacefinally) instead.
-
-The `always()` method allows you to execute "cleanup" type tasks in a promise chain.
-
-This method continues to exist only for BC reasons and to ease upgrading
-between versions. It is an alias for:
-
-```php
-$promise->finally($onFulfilledOrRejected);
-```
-
 ### Promise
 
 Creates a promise whose state is controlled by the functions passed to
@@ -314,7 +282,7 @@ $canceller = function () {
     throw new Exception('Promise cancelled');
 };
 
-$promise = new React\Promise\Promise($resolver, $canceller);
+$promise = new Lexide\Promise\Promise($resolver, $canceller);
 ```
 
 The promise constructor receives a resolver function and an optional canceller
@@ -345,7 +313,7 @@ promise, all promises in the collection are cancelled.
 #### resolve()
 
 ```php
-$promise = React\Promise\resolve(mixed $promiseOrValue);
+$promise = Lexide\Promise\resolve(mixed $promiseOrValue);
 ```
 
 Creates a promise for the supplied `$promiseOrValue`.
@@ -362,7 +330,7 @@ The resulting `$promise` implements the [`PromiseInterface`](#promiseinterface)
 and can be consumed like any other promise:
 
 ```php
-$promise = React\Promise\resolve(42);
+$promise = Lexide\Promise\resolve(42);
 
 $promise->then(function (int $result): void {
     var_dump($result);
@@ -374,7 +342,7 @@ $promise->then(function (int $result): void {
 #### reject()
 
 ```php
-$promise = React\Promise\reject(\Throwable $reason);
+$promise = Lexide\Promise\reject(\Throwable $reason);
 ```
 
 Creates a rejected promise for the supplied `$reason`.
@@ -388,7 +356,7 @@ The resulting `$promise` implements the [`PromiseInterface`](#promiseinterface)
 and can be consumed like any other promise:
 
 ```php
-$promise = React\Promise\reject(new RuntimeException('Request failed'));
+$promise = Lexide\Promise\reject(new RuntimeException('Request failed'));
 
 $promise->then(function (int $result): void {
     var_dump($result);
@@ -405,7 +373,7 @@ report an unhandled promise rejection:
 ```php
 function incorrect(): int
 {
-     $promise = React\Promise\reject(new RuntimeException('Request failed'));
+     $promise = Lexide\Promise\reject(new RuntimeException('Request failed'));
 
      // Commented out: No rejection handler registered here.
      // $promise->then(null, function (\Throwable $e): void { /* ignore */ });
@@ -435,7 +403,7 @@ See also the [`set_rejection_handler()` function](#set_rejection_handler).
 #### all()
 
 ```php
-$promise = React\Promise\all(iterable $promisesOrValues);
+$promise = Lexide\Promise\all(iterable $promisesOrValues);
 ```
 
 Returns a promise that will resolve only once all the items in
@@ -446,7 +414,7 @@ will be an array containing the resolution values of each of the items in
 #### race()
 
 ```php
-$promise = React\Promise\race(iterable $promisesOrValues);
+$promise = Lexide\Promise\race(iterable $promisesOrValues);
 ```
 
 Initiates a competitive race that allows one winner. Returns a promise which is
@@ -458,7 +426,7 @@ contains 0 items.
 #### any()
 
 ```php
-$promise = React\Promise\any(iterable $promisesOrValues);
+$promise = Lexide\Promise\any(iterable $promisesOrValues);
 ```
 
 Returns a promise that will resolve when any one of the items in
@@ -466,52 +434,12 @@ Returns a promise that will resolve when any one of the items in
 will be the resolution value of the triggering item.
 
 The returned promise will only reject if *all* items in `$promisesOrValues` are
-rejected. The rejection value will be a `React\Promise\Exception\CompositeException`
+rejected. The rejection value will be a `Lexide\Promise\Exception\CompositeException`
 which holds all rejection reasons. The rejection reasons can be obtained with
 `CompositeException::getThrowables()`.
 
-The returned promise will also reject with a `React\Promise\Exception\LengthException`
+The returned promise will also reject with a `Lexide\Promise\Exception\LengthException`
 if `$promisesOrValues` contains 0 items.
-
-#### set_rejection_handler()
-
-```php
-React\Promise\set_rejection_handler(?callable $callback): ?callable;
-```
-
-Sets the global rejection handler for unhandled promise rejections.
-
-Note that rejected promises should always be handled similar to how any
-exceptions should always be caught in a `try` + `catch` block. If you remove
-the last reference to a rejected promise that has not been handled, it will
-report an unhandled promise rejection. See also the [`reject()` function](#reject)
-for more details.
-
-The `?callable $callback` argument MUST be a valid callback function that
-accepts a single `Throwable` argument or a `null` value to restore the
-default promise rejection handler. The return value of the callback function
-will be ignored and has no effect, so you SHOULD return a `void` value. The
-callback function MUST NOT throw or the program will be terminated with a
-fatal error.
-
-The function returns the previous rejection handler or `null` if using the
-default promise rejection handler.
-
-The default promise rejection handler will log an error message plus its stack
-trace:
-
-```php
-// Unhandled promise rejection with RuntimeException: Unhandled in example.php:2
-React\Promise\reject(new RuntimeException('Unhandled'));
-```
-
-The promise rejection handler may be used to use customize the log message or
-write to custom log targets. As a rule of thumb, this function should only be
-used as a last resort and promise rejections are best handled with either the
-[`then()` method](#promiseinterfacethen), the
-[`catch()` method](#promiseinterfacecatch), or the
-[`finally()` method](#promiseinterfacefinally).
-See also the [`reject()` function](#reject) for more details.
 
 Examples
 --------
@@ -521,7 +449,7 @@ Examples
 ```php
 function getAwesomeResultPromise()
 {
-    $deferred = new React\Promise\Deferred();
+    $deferred = new Lexide\Promise\Deferred();
 
     // Execute a Node.js-style function using the callback pattern
     computeAwesomeResultAsynchronously(function (\Throwable $error, $result) use ($deferred) {
@@ -564,7 +492,7 @@ Each call to `then()` returns a new promise that will resolve with the return
 value of the previous handler. This creates a promise "pipeline".
 
 ```php
-$deferred = new React\Promise\Deferred();
+$deferred = new Lexide\Promise\Deferred();
 
 $deferred->promise()
     ->then(function ($x) {
@@ -604,7 +532,7 @@ Similarly, when you handle a rejected promise, to propagate the rejection,
 (since promise translates thrown exceptions into rejections)
 
 ```php
-$deferred = new React\Promise\Deferred();
+$deferred = new Lexide\Promise\Deferred();
 
 $deferred->promise()
     ->then(function ($x) {
@@ -616,7 +544,7 @@ $deferred->promise()
     })
     ->catch(function (\Exception $x) {
         // Can also propagate by returning another rejection
-        return React\Promise\reject(
+        return Lexide\Promise\reject(
             new \Exception($x->getMessage() + 1)
         );
     })
@@ -633,7 +561,7 @@ Just like try/catch, you can choose to propagate or not. Mixing resolutions and
 rejections will still forward handler results in a predictable way.
 
 ```php
-$deferred = new React\Promise\Deferred();
+$deferred = new Lexide\Promise\Deferred();
 
 $deferred->promise()
     ->then(function ($x) {
@@ -660,30 +588,26 @@ Install
 The recommended way to install this library is [through Composer](https://getcomposer.org/).
 [New to Composer?](https://getcomposer.org/doc/00-intro.md)
 
-This project follows [SemVer](https://semver.org/).
-This will install the latest supported version from this branch:
+This project follows [FerVer](https://github.com/jaredly/ferver). This is a 
+versioning system that promotes backwards compatability; any change that is 
+100% backwards compatible is a patch version, small breaking changes are minor
+versions and major upgrades, disruptive changes or an accumulation of small 
+breaking changes are major versions.
+
+The following command will install the latest supported version; using `~` and 
+a three digit version, it is not possible to install a breaking change without 
+manually updating the required minor version in composer.json:
 
 ```bash
-composer require react/promise:^3.2
+composer require lexide/promise:~4.0.0
 ```
 
 See also the [CHANGELOG](CHANGELOG.md) for details about version upgrades.
 
 This project aims to run on any platform and thus does not require any PHP
-extensions and supports running on PHP 7.1 through current PHP 8+.
-It's *highly recommended to use the latest supported PHP version* for this project.
-
-We're committed to providing long-term support (LTS) options and to provide a
-smooth upgrade path. If you're using an older PHP version, you may use the
-[`2.x` branch](https://github.com/reactphp/promise/tree/2.x) (PHP 5.4+) or
-[`1.x` branch](https://github.com/reactphp/promise/tree/1.x) (PHP 5.3+) which both
-provide a compatible API but do not take advantage of newer language features.
-You may target multiple versions at the same time to support a wider range of
-PHP versions like this:
-
-```bash
-composer require "react/promise:^3 || ^2 || ^1"
-```
+extensions. We support all PHP versions that still receive updates. If you are 
+using an older version of PHP, or your PHP version becomes end-of-life, we encourage
+you to upgrade and use the latest, most secure version of PHP that you can.
 
 ## Tests
 
@@ -700,23 +624,23 @@ To run the test suite, go to the project root and run:
 vendor/bin/phpunit
 ```
 
-On top of this, we use PHPStan on max level to ensure type safety across the project:
-
-```bash
-vendor/bin/phpstan
-```
-
 Credits
 -------
 
-Promise is a port of [when.js](https://github.com/cujojs/when)
+This project is a hard fork of [react/promise](https://github.com/reactphp/promise) (as of December 2026) by:
+* [Jan Sorgalla](https://github.com/jsor)
+* [Christian Lück](https://github.com/clue)
+* [Cees-Jan Kiewiet](https://github.com/WyriHaximus)
+* [Chris Boden](https://github.com/cboden)
+
+react/promise itself is a port of [when.js](https://github.com/cujojs/when)
 by [Brian Cavalier](https://github.com/briancavalier).
 
 Also, large parts of the documentation have been ported from the when.js
 [Wiki](https://github.com/cujojs/when/wiki) and the
 [API docs](https://github.com/cujojs/when/blob/master/docs/api.md).
 
-License
+Licence
 -------
 
-Released under the [MIT](LICENSE) license.
+Released under the [MIT](LICENSE) licence.

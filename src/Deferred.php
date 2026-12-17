@@ -1,25 +1,30 @@
 <?php
 
-namespace React\Promise;
+namespace Lexide\Promise;
 
-/**
- * @template T
- */
-final class Deferred
+use Lexide\Promise\Exception\PromiseException;
+
+class Deferred
 {
+
     /**
-     * @var PromiseInterface<T>
+     * @var PromiseInterface
      */
-    private $promise;
-
-    /** @var callable(T):void */
-    private $resolveCallback;
-
-    /** @var callable(\Throwable):void */
-    private $rejectCallback;
+    protected $promise;
 
     /**
-     * @param (callable(callable(T):void,callable(\Throwable):void):void)|null $canceller
+     * @var ?callable
+     */
+    protected $resolveCallback = null;
+
+    /**
+     * @var ?callable
+     */
+    protected $rejectCallback = null;
+
+    /**
+     * @param ?callable $canceller
+     * @throws PromiseException
      */
     public function __construct(?callable $canceller = null)
     {
@@ -30,7 +35,7 @@ final class Deferred
     }
 
     /**
-     * @return PromiseInterface<T>
+     * @return PromiseInterface
      */
     public function promise(): PromiseInterface
     {
@@ -38,13 +43,16 @@ final class Deferred
     }
 
     /**
-     * @param T $value
+     * @param mixed $value
      */
-    public function resolve($value): void
+    public function resolve(mixed $value): void
     {
         ($this->resolveCallback)($value);
     }
 
+    /**
+     * @param \Throwable $reason
+     */
     public function reject(\Throwable $reason): void
     {
         ($this->rejectCallback)($reason);

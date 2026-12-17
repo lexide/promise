@@ -1,224 +1,167 @@
 <?php
 
-namespace React\Promise;
+namespace Lexide\Promise\Test;
 
-use Exception;
-use React\Promise\Exception\CompositeException;
-use React\Promise\Exception\LengthException;
+use Lexide\Promise\Deferred;
+use Lexide\Promise\Exception\CompositeException;
+use Lexide\Promise\Exception\PromiseException;
+use Lexide\Promise\Internal\RejectedPromise;
+use Lexide\Promise\PromiseInterface;
+use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
+use PHPUnit\Framework\TestCase;
+use function Lexide\Promise\any;
 
 class FunctionAnyTest extends TestCase
 {
-    /** @test */
-    public function shouldRejectWithLengthExceptionWithEmptyInputArray(): void
-    {
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with(
-                self::callback(function ($exception) {
-                    return $exception instanceof LengthException &&
-                           'Must contain at least 1 item but contains only 0 items.' === $exception->getMessage();
-                })
-            );
+    use MockeryPHPUnitIntegration;
 
-        any([])
-            ->then($this->expectCallableNever(), $mock);
+    public function testFulfillsWithTheFirstFulfilledValue()
+    {
+        $first = "foo";
+        $promise = any([$first, "bar", "baz"]);
+
+        $fulfillCalled = false;
+        $promise->then(function ($value) use (&$fulfillCalled, $first) {
+            $fulfillCalled = true;
+            $this->assertSame($first, $value);
+        });
+        $this->assertTrue($fulfillCalled);
     }
 
-    /** @test */
-    public function shouldRejectWithLengthExceptionWithEmptyInputGenerator(): void
+    public function testFulfillsWithTheFirstFulfilledPromise()
     {
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with(new LengthException('Must contain at least 1 item but contains only 0 items.'));
+        $deferred1 = new Deferred();
+        $deferred2 = new Deferred();
+        $deferred3 = new Deferred();
 
-        $gen = (function () {
-            if (false) { // @phpstan-ignore-line
-                yield;
+        $anyPromise = any([$deferred1->promise(), $deferred2->promise(), $deferred3->promise()]);
+
+        $fulfillCalled = false;
+        $result = 123;
+        $anyPromise->then(function ($value) use (&$fulfillCalled, $result) {
+            $fulfillCalled = true;
+            $this->assertSame($result, $value);
+        });
+        $this->assertFalse($fulfillCalled);
+        $deferred3->resolve($result);
+        $this->assertTrue($fulfillCalled);
+
+    }
+
+    public function testRejectsIfAllItemsAlreadyRejected()
+    {
+        $promises = [];
+        $codes = [];
+        for ($i = 1; $i <= 4; ++$i) {
+            $promises[] = new RejectedPromise(new \Exception(code: $i));
+            $codes[] = $i;
+        }
+
+        $anyPromise = any($promises);
+        $rejectedCalled = false;
+        $anyPromise->catch(function ($reason) use (&$rejectedCalled, $codes) {
+            $rejectedCalled = true;
+            $this->assertInstanceOf(CompositeException::class, $reason);
+            $reasonCodes = [];
+            foreach ($reason->getThrowables() as $throwable) {
+                $reasonCodes[] = $throwable->getCode();
             }
-        })();
-
-        any($gen)->then($this->expectCallableNever(), $mock);
+            sort($reasonCodes);
+            $this->assertSame($codes, $reasonCodes);
+        });
+        $this->assertTrue($rejectedCalled);
     }
 
-    /** @test */
-    public function shouldResolveWithAnInputValue(): void
+    public function testRejectsIfAllItemsReject()
     {
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with(self::identicalTo(1));
+        $deferreds = [
+            "foo" => new Deferred(),
+            "bar" => new Deferred(),
+            "baz" => new Deferred()
+        ];
 
-        any([1, 2, 3])
-            ->then($mock);
-    }
+        $reasons = array_keys($deferreds);
 
-    /** @test */
-    public function shouldResolveWithAPromisedInputValue(): void
-    {
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with(self::identicalTo(1));
+        $anyPromise = any(array_map(fn($deferred) => $deferred->promise(), $deferreds));
 
-        any([resolve(1), resolve(2), resolve(3)])
-            ->then($mock);
-    }
-
-    /** @test */
-    public function shouldResolveWithAnInputValueFromDeferred(): void
-    {
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with(self::identicalTo(1));
-
-        $deferred = new Deferred();
-
-        any([$deferred->promise()])->then($mock);
-
-        $deferred->resolve(1);
-    }
-
-    /** @test */
-    public function shouldResolveValuesGenerator(): void
-    {
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with(self::identicalTo(1));
-
-        $gen = (function () {
-            for ($i = 1; $i <= 3; ++$i) {
-                yield $i;
+        $rejectedCalled = false;
+        $anyPromise->catch(function ($reason) use (&$rejectedCalled, $reasons) {
+            $rejectedCalled = true;
+            $this->assertInstanceOf(CompositeException::class, $reason);
+            $caughtReasons = [];
+            foreach ($reason->getThrowables() as $throwable) {
+                $caughtReasons[] = $throwable->getCode();
             }
-        })();
+            sort($caughtReasons);
+            sort($reasons);
+            $this->assertSame($reasons, $caughtReasons);
+        });
+        foreach ($deferreds as $reason => $deferred) {
+            $this->assertFalse($rejectedCalled);
+            $deferred->reject(new \Exception($reason));
+        }
+        $this->assertTrue($rejectedCalled);
 
-        any($gen)->then($mock);
     }
 
-    /** @test */
-    public function shouldResolveValuesInfiniteGenerator(): void
+    public function testFulfillsIfAllButOneItemRejects()
     {
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with(self::identicalTo(1));
+        $deferreds = [
+            "foo" => new Deferred(),
+            "bar" => new Deferred(),
+            "baz" => new Deferred(),
+            123 => new Deferred()
+        ];
 
-        $gen = (function () {
-            for ($i = 1; ; ++$i) {
-                yield $i;
+        $anyPromise = any(array_map(fn($deferred) => $deferred->promise(), $deferreds));
+
+        $fulfillCalled = false;
+        $rejectedCalled = false;
+        $anyPromise->then(
+            function () use (&$fulfillCalled) {
+                $fulfillCalled = true;
+            },
+            function () use (&$rejectedCalled) {
+                $rejectedCalled = true;
             }
-        })();
-
-        any($gen)->then($mock);
-    }
-
-    /** @test */
-    public function shouldRejectWithAllRejectedInputValuesIfAllInputsAreRejected(): void
-    {
-        $exception1 = new Exception();
-        $exception2 = new Exception();
-        $exception3 = new Exception();
-
-        $compositeException = new CompositeException(
-            [0 => $exception1, 1 => $exception2, 2 => $exception3],
-            'All promises rejected.'
         );
 
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with($compositeException);
+        $this->assertFalse($fulfillCalled);
 
-        any([reject($exception1), reject($exception2), reject($exception3)])
-            ->then($this->expectCallableNever(), $mock);
+        foreach ($deferreds as $value => $deferred) {
+            if (is_string($value)) {
+                $deferred->reject(new \Exception($value));
+                $this->assertFalse($fulfillCalled);
+            } else {
+                $deferred->resolve($value);
+                $this->assertTrue($fulfillCalled);
+            }
+        }
+
+        $this->assertFalse($rejectedCalled);
+
     }
 
-    /** @test */
-    public function shouldRejectWithAllRejectedInputValuesIfInputIsRejectedFromDeferred(): void
+    public function testRejectsOnEmptyValueArray()
     {
-        $exception = new Exception();
-
-        $compositeException = new CompositeException(
-            [2 => $exception],
-            'All promises rejected.'
-        );
-
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with($compositeException);
-
-        $deferred = new Deferred();
-
-        any([2 => $deferred->promise()])->then($this->expectCallableNever(), $mock);
-
-        $deferred->reject($exception);
+        any([])->catch(function ($e) {
+            $this->assertInstanceOf(PromiseException::class, $e);
+            $this->assertMatchesRegularExpression("/no items/i", $e->getMessage());
+        });
     }
 
-    /** @test */
-    public function shouldResolveWhenFirstInputPromiseResolves(): void
+    public function testCancelPropagatesToAllItems()
     {
-        $exception2 = new Exception();
-        $exception3 = new Exception();
+        $promises = [];
+        for ($i = 0; $i < 4; ++$i) {
+            $promise = \Mockery::mock(PromiseInterface::class);
+            $promise->shouldReceive("then")->andReturnSelf();
+            $promise->shouldReceive("cancel")->once();
+            $promises[] = $promise;
+        }
 
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with(self::identicalTo(1));
-
-        any([resolve(1), reject($exception2), reject($exception3)])
-            ->then($mock);
+        $allPromise = any($promises);
+        $allPromise->cancel();
     }
 
-    /** @test */
-    public function shouldNotRelyOnArryIndexesWhenUnwrappingToASingleResolutionValue(): void
-    {
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with(self::identicalTo(2));
-
-        $d1 = new Deferred();
-        $d2 = new Deferred();
-
-        any(['abc' => $d1->promise(), 1 => $d2->promise()])
-            ->then($mock);
-
-        $d2->resolve(2);
-        $d1->resolve(1);
-    }
-
-    /** @test */
-    public function shouldCancelInputArrayPromises(): void
-    {
-        $promise1 = new Promise(function () {}, $this->expectCallableOnce());
-        $promise2 = new Promise(function () {}, $this->expectCallableOnce());
-
-        any([$promise1, $promise2])->cancel();
-    }
-
-    /** @test */
-    public function shouldNotCancelOtherPendingInputArrayPromisesIfOnePromiseFulfills(): void
-    {
-        $deferred = new Deferred($this->expectCallableNever());
-        $deferred->resolve(null);
-
-        $promise2 = new Promise(function () {}, $this->expectCallableNever());
-
-        any([$deferred->promise(), $promise2])->cancel();
-    }
 }

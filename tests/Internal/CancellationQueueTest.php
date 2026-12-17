@@ -1,19 +1,27 @@
 <?php
 
-namespace React\Promise\Internal;
+namespace Lexide\Promise\Test\Internal;
 
-use Exception;
-use React\Promise\Deferred;
-use React\Promise\SimpleTestCancellable;
-use React\Promise\SimpleTestCancellableThenable;
-use React\Promise\TestCase;
+use Lexide\Promise\Internal\CancellationQueue;
+use Lexide\Promise\PromiseInterface;
+use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
+use PHPUnit\Framework\TestCase;
 
 class CancellationQueueTest extends TestCase
 {
-    /** @test */
-    public function acceptsSimpleCancellableThenable(): void
+    use MockeryPHPUnitIntegration;
+
+    public function testAcceptsSimpleCancellableThenable(): void
     {
-        $p = new SimpleTestCancellableThenable();
+        $p = new class {
+            public bool $cancelCalled = false;
+
+            public function then() {}
+
+            public function cancel() {
+                $this->cancelCalled = true;
+            }
+        };
 
         $cancellationQueue = new CancellationQueue();
         $cancellationQueue->enqueue($p);
@@ -23,10 +31,15 @@ class CancellationQueueTest extends TestCase
         self::assertTrue($p->cancelCalled);
     }
 
-    /** @test */
-    public function ignoresSimpleCancellable(): void
+    public function testIgnoresSimpleCancellable(): void
     {
-        $p = new SimpleTestCancellable();
+        $p = new class {
+            public bool $cancelCalled = false;
+
+            public function cancel() {
+                $this->cancelCalled = true;
+            }
+        };
 
         $cancellationQueue = new CancellationQueue();
         $cancellationQueue->enqueue($p);
@@ -36,59 +49,55 @@ class CancellationQueueTest extends TestCase
         self::assertFalse($p->cancelCalled);
     }
 
-    /** @test */
-    public function callsCancelOnPromisesEnqueuedBeforeStart(): void
+    public function testCallsCancelOnPromisesEnqueuedBeforeStart(): void
     {
-        $d1 = $this->getCancellableDeferred();
-        $d2 = $this->getCancellableDeferred();
+        $promise1 = \Mockery::mock(PromiseInterface::class);
+        $promise1->shouldReceive("cancel")->once();
+        $promise2 = \Mockery::mock(PromiseInterface::class);
+        $promise2->shouldReceive("cancel")->once();
 
         $cancellationQueue = new CancellationQueue();
-        $cancellationQueue->enqueue($d1->promise());
-        $cancellationQueue->enqueue($d2->promise());
+        $cancellationQueue->enqueue($promise1);
+        $cancellationQueue->enqueue($promise2);
 
         $cancellationQueue();
     }
 
-    /** @test */
-    public function callsCancelOnPromisesEnqueuedAfterStart(): void
+    public function testCallsCancelOnPromisesEnqueuedAfterStart(): void
     {
-        $d1 = $this->getCancellableDeferred();
-        $d2 = $this->getCancellableDeferred();
+        $promise1 = \Mockery::mock(PromiseInterface::class);
+        $promise1->shouldReceive("cancel")->once();
+        $promise2 = \Mockery::mock(PromiseInterface::class);
+        $promise2->shouldReceive("cancel")->once();
 
         $cancellationQueue = new CancellationQueue();
 
         $cancellationQueue();
 
-        $cancellationQueue->enqueue($d2->promise());
-        $cancellationQueue->enqueue($d1->promise());
+        $cancellationQueue->enqueue($promise1);
+        $cancellationQueue->enqueue($promise2);
     }
 
-    /** @test */
-    public function doesNotCallCancelTwiceWhenStartedTwice(): void
+    public function testDoesNotCallCancelTwiceWhenStartedTwice(): void
     {
-        $d = $this->getCancellableDeferred();
+        $promise = \Mockery::mock(PromiseInterface::class);
+        $promise->shouldReceive("cancel")->once();
 
         $cancellationQueue = new CancellationQueue();
-        $cancellationQueue->enqueue($d->promise());
+        $cancellationQueue->enqueue($promise);
 
         $cancellationQueue();
         $cancellationQueue();
     }
 
-    /**
-     * @test
-     */
-    public function rethrowsExceptionsThrownFromCancel(): void
+    public function testRethrowsExceptionsThrownFromCancel(): void
     {
-        $this->expectException(Exception::class);
-        $this->expectExceptionMessage('test');
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->will(self::throwException(new Exception('test')));
+        $message = "foo";
+        $this->expectException(\Exception::class);
+        $this->expectExceptionMessage($message);
 
-        $promise = new SimpleTestCancellableThenable($mock);
+        $promise = \Mockery::mock(PromiseInterface::class);
+        $promise->shouldReceive("cancel")->andThrow(new \Exception($message));
 
         $cancellationQueue = new CancellationQueue();
         $cancellationQueue->enqueue($promise);
@@ -96,12 +105,4 @@ class CancellationQueueTest extends TestCase
         $cancellationQueue();
     }
 
-    /**
-     * @return Deferred<never>
-     */
-    private function getCancellableDeferred(): Deferred
-    {
-        /** @var Deferred<never> */
-        return new Deferred($this->expectCallableOnce());
-    }
 }

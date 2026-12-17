@@ -1,75 +1,98 @@
 <?php
 
-namespace React\Promise;
+namespace Lexide\Promise\Test;
 
-use React\Promise\PromiseAdapter\CallbackPromiseAdapter;
+use Lexide\Promise\Deferred;
+use Lexide\Promise\Promise;
+use PHPUnit\Framework\TestCase;
 
-/**
- * @template T
- */
 class DeferredTest extends TestCase
 {
-    use PromiseTest\FullTestTrait;
 
-    /**
-     * @return CallbackPromiseAdapter<T>
-     */
-    public function getPromiseTestAdapter(?callable $canceller = null): CallbackPromiseAdapter
+    public function testInitialPromiseIsPending()
     {
-        $d = new Deferred($canceller);
-
-        return new CallbackPromiseAdapter([
-            'promise' => [$d, 'promise'],
-            'resolve' => [$d, 'resolve'],
-            'reject'  => [$d, 'reject'],
-            'settle'  => [$d, 'resolve'],
-        ]);
+        $deferred = new Deferred();
+        $this->assertInstanceOf(Promise::class, $deferred->promise());
     }
 
-    /** @test */
-    public function shouldRejectWithoutCreatingGarbageCyclesIfCancellerRejectsWithException(): void
+    public function testFulfilledCallbackIsCalledOnResolve()
     {
-        gc_collect_cycles();
-        $deferred = new Deferred(function ($resolve, $reject) {
-            $reject(new \Exception('foo'));
+        $fulfilledCalled = false;
+        $value = 1234;
+
+        $deferred = new Deferred();
+        $deferred->promise()->then(function ($promiseValue) use ($value, &$fulfilledCalled) {
+            $fulfilledCalled = true;
+            $this->assertSame($value, $promiseValue);
+            return $promiseValue;
         });
+
+        $this->assertFalse($fulfilledCalled);
+        $deferred->resolve($value);
+        $this->assertTrue($fulfilledCalled);
+    }
+
+    public function testRejectedCallbackIsCalledOnReject()
+    {
+        $rejectedCalled = false;
+        $e = new \Exception("foo");
+
+        $deferred = new Deferred();
+        $deferred->promise()->catch(function ($reason) use ($e, &$rejectedCalled) {
+            $rejectedCalled = true;
+            $this->assertSame($e, $reason);
+            throw $reason;
+        });
+
+        $this->assertFalse($rejectedCalled);
+        $deferred->reject($e);
+        $this->assertTrue($rejectedCalled);
+    }
+
+    public function testCancellerIsCalledWhenPendingPromiseIsCancelled()
+    {
+        $cancellerCalled = false;
+        $canceller = function () use (&$cancellerCalled) {
+            $cancellerCalled = true;
+        };
+
+        $deferred = new Deferred($canceller);
+
+        $this->assertFalse($cancellerCalled);
         $deferred->promise()->cancel();
-        unset($deferred);
-
-        $this->assertSame(0, gc_collect_cycles());
+        $this->assertTrue($cancellerCalled);
     }
 
-    /** @test */
-    public function shouldRejectWithoutCreatingGarbageCyclesIfParentCancellerRejectsWithException(): void
+    public function testCancellerIsNotCalledWhenAFulfilledPromiseIsCancelled()
     {
-        gc_collect_cycles();
-        gc_collect_cycles(); // clear twice to avoid leftovers in PHP 7.4 with ext-xdebug and code coverage turned on
+        $cancellerCalled = false;
+        $canceller = function () use (&$cancellerCalled) {
+            $cancellerCalled = true;
+        };
 
-        $deferred = new Deferred(function ($resolve, $reject) {
-            $reject(new \Exception('foo'));
-        });
-        $deferred->promise()->then()->cancel();
-        unset($deferred);
+        $deferred = new Deferred($canceller);
 
-        $this->assertSame(0, gc_collect_cycles());
+        $this->assertFalse($cancellerCalled);
+        $promise = $deferred->promise();
+        $deferred->resolve(1);
+        $promise->cancel();
+        $this->assertFalse($cancellerCalled);
     }
 
-    /** @test */
-    public function shouldRejectWithoutCreatingGarbageCyclesIfCancellerHoldsReferenceAndExplicitlyRejectWithException(): void
+    public function testCancellerIsNotCalledWhenARejectedPromiseIsCancelled()
     {
-        gc_collect_cycles();
-        gc_collect_cycles(); // clear twice to avoid leftovers in PHP 7.4 with ext-xdebug and code coverage turned on
+        $cancellerCalled = false;
+        $canceller = function () use (&$cancellerCalled) {
+            $cancellerCalled = true;
+        };
 
-        /** @var Deferred<never> $deferred */
-        $deferred = new Deferred(function () use (&$deferred) {
-            assert($deferred instanceof Deferred);
-        });
+        $deferred = new Deferred($canceller);
 
-        $deferred->promise()->then(null, $this->expectCallableOnce()); // avoid reporting unhandled rejection
-
-        $deferred->reject(new \Exception('foo'));
-        unset($deferred);
-
-        $this->assertSame(0, gc_collect_cycles());
+        $this->assertFalse($cancellerCalled);
+        $promise = $deferred->promise();
+        $deferred->reject(new \Exception("foo"));
+        $promise->cancel();
+        $this->assertFalse($cancellerCalled);
     }
+
 }

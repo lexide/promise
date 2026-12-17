@@ -1,33 +1,42 @@
 <?php
 
-namespace React\Promise;
+namespace Lexide\Promise;
 
-use React\Promise\Internal\RejectedPromise;
+use Lexide\Promise\Exception\PromiseException;
+use Lexide\Promise\Internal\RejectedPromise;
 
-/**
- * @template T
- * @template-implements PromiseInterface<T>
- */
-final class Promise implements PromiseInterface
+class Promise implements PromiseInterface
 {
-    /** @var (callable(callable(T):void,callable(\Throwable):void):void)|null */
-    private $canceller;
-
-    /** @var ?PromiseInterface<T> */
-    private $result;
-
-    /** @var list<callable(PromiseInterface<T>):void> */
-    private $handlers = [];
-
-    /** @var int */
-    private $requiredCancelRequests = 0;
-
-    /** @var bool */
-    private $cancelled = false;
 
     /**
-     * @param callable(callable(T):void,callable(\Throwable):void):void $resolver
-     * @param (callable(callable(T):void,callable(\Throwable):void):void)|null $canceller
+     * @var ?callable
+     */
+    protected $canceller = null;
+
+    /**
+     * @var mixed
+     */
+    protected $result;
+
+    /**
+     * @var array
+     */
+    protected $handlers = [];
+
+    /**
+     * @var int
+     */
+    protected $requiredCancelRequests = 0;
+
+    /**
+     * @var bool
+     */
+    protected $cancelled = false;
+
+    /**
+     * @param callable $resolver
+     * @param ?callable $canceller
+     * @throws PromiseException
      */
     public function __construct(callable $resolver, ?callable $canceller = null)
     {
@@ -41,6 +50,9 @@ final class Promise implements PromiseInterface
         $this->call($cb);
     }
 
+    /**
+     * {@inheritDoc}
+     */
     public function then(?callable $onFulfilled = null, ?callable $onRejected = null): PromiseInterface
     {
         if (null !== $this->result) {
@@ -75,29 +87,25 @@ final class Promise implements PromiseInterface
     }
 
     /**
-     * @template TThrowable of \Throwable
-     * @template TRejected
-     * @param callable(TThrowable): (PromiseInterface<TRejected>|TRejected) $onRejected
-     * @return PromiseInterface<T|TRejected>
+     * {@inheritDoc}
      */
     public function catch(callable $onRejected): PromiseInterface
     {
         return $this->then(null, static function (\Throwable $reason) use ($onRejected) {
-            if (!_checkTypehint($onRejected, $reason)) {
+            if (!checkExceptionTypeHint($onRejected, $reason)) {
                 return new RejectedPromise($reason);
             }
 
-            /**
-             * @var callable(\Throwable):(PromiseInterface<TRejected>|TRejected) $onRejected
-             */
             return $onRejected($reason);
         });
     }
 
+    /**
+     * {@inheritDoc}
+     */
     public function finally(callable $onFulfilledOrRejected): PromiseInterface
     {
         return $this->then(static function ($value) use ($onFulfilledOrRejected): PromiseInterface {
-            /** @var T $value */
             return resolve($onFulfilledOrRejected())->then(function () use ($value) {
                 return $value;
             });
@@ -108,6 +116,9 @@ final class Promise implements PromiseInterface
         });
     }
 
+    /**
+     * {@inheritDoc}
+     */
     public function cancel(): void
     {
         $this->cancelled = true;
@@ -150,24 +161,11 @@ final class Promise implements PromiseInterface
     }
 
     /**
-     * @deprecated 3.0.0 Use `catch()` instead
-     * @see self::catch()
+     * @param ?callable $onFulfilled
+     * @param ?callable $onRejected
+     * @return callable
      */
-    public function otherwise(callable $onRejected): PromiseInterface
-    {
-        return $this->catch($onRejected);
-    }
-
-    /**
-     * @deprecated 3.0.0 Use `finally()` instead
-     * @see self::finally()
-     */
-    public function always(callable $onFulfilledOrRejected): PromiseInterface
-    {
-        return $this->finally($onFulfilledOrRejected);
-    }
-
-    private function resolver(?callable $onFulfilled = null, ?callable $onRejected = null): callable
+    protected function resolver(?callable $onFulfilled = null, ?callable $onRejected = null): callable
     {
         return function (callable $resolve, callable $reject) use ($onFulfilled, $onRejected): void {
             $this->handlers[] = static function (PromiseInterface $promise) use ($onFulfilled, $onRejected, $resolve, $reject): void {
@@ -184,7 +182,11 @@ final class Promise implements PromiseInterface
         };
     }
 
-    private function reject(\Throwable $reason): void
+    /**
+     * @param \Throwable $reason
+     * @throws PromiseException
+     */
+    protected function reject(\Throwable $reason): void
     {
         if (null !== $this->result) {
             return;
@@ -193,10 +195,12 @@ final class Promise implements PromiseInterface
         $this->settle(reject($reason));
     }
 
+
     /**
-     * @param PromiseInterface<T> $result
+     * @param PromiseInterface $result
+     * @throws PromiseException
      */
-    private function settle(PromiseInterface $result): void
+    protected function settle(PromiseInterface $result): void
     {
         $result = $this->unwrap($result);
 
@@ -229,13 +233,12 @@ final class Promise implements PromiseInterface
     }
 
     /**
-     * @param PromiseInterface<T> $promise
-     * @return PromiseInterface<T>
+     * @param PromiseInterface $promise
+     * @return PromiseInterface
      */
-    private function unwrap(PromiseInterface $promise): PromiseInterface
+    protected function unwrap(PromiseInterface $promise): PromiseInterface
     {
         while ($promise instanceof self && null !== $promise->result) {
-            /** @var PromiseInterface<T> $promise */
             $promise = $promise->result;
         }
 
@@ -243,9 +246,10 @@ final class Promise implements PromiseInterface
     }
 
     /**
-     * @param callable(callable(mixed):void,callable(\Throwable):void):void $cb
+     * @param callable $cb
+     * @throws PromiseException
      */
-    private function call(callable $cb): void
+    protected function call(callable $cb): void
     {
         // Explicitly overwrite argument with null value. This ensure that this
         // argument does not show up in the stack trace in PHP 7+ only.
@@ -255,15 +259,26 @@ final class Promise implements PromiseInterface
         // Use reflection to inspect number of arguments expected by this callback.
         // We did some careful benchmarking here: Using reflection to avoid unneeded
         // function arguments is actually faster than blindly passing them.
-        // Also, this helps avoiding unnecessary function arguments in the call stack
+        // Also, this helps avoid unnecessary function arguments in the call stack
         // if the callback creates an Exception (creating garbage cycles).
-        if (\is_array($callback)) {
-            $ref = new \ReflectionMethod($callback[0], $callback[1]);
-        } elseif (\is_object($callback) && !$callback instanceof \Closure) {
-            $ref = new \ReflectionMethod($callback, '__invoke');
-        } else {
-            assert($callback instanceof \Closure || \is_string($callback));
-            $ref = new \ReflectionFunction($callback);
+        /*
+            This benchmarking was done in 2018, before PHP 5.6 was made EOL.
+            PHP has advanced significantly since then and it is quite possible
+            that this is no longer necessary
+        */
+        try {
+
+            if (is_array($callback)) {
+                $ref = new \ReflectionMethod($callback[0], $callback[1]);
+            } elseif (is_object($callback) && !$callback instanceof \Closure) {
+                $ref = new \ReflectionMethod($callback, '__invoke');
+            } else {
+                assert($callback instanceof \Closure || is_string($callback));
+                $ref = new \ReflectionFunction($callback);
+            }
+
+        } catch (\ReflectionException $e) {
+            throw new PromiseException("Error identifying callback arguments", previous: $e);
         }
         $args = $ref->getNumberOfParameters();
 
@@ -279,6 +294,7 @@ final class Promise implements PromiseInterface
                 // garbage cycles if any callback creates an Exception.
                 // These assumptions are covered by the test suite, so if you ever feel like
                 // refactoring this, go ahead, any alternative suggestions are welcome!
+                // TODO: This comment is from 2018. Analyse if this is still required now
                 $target =& $this;
 
                 $callback(

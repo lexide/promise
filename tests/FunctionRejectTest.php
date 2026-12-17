@@ -1,23 +1,21 @@
 <?php
 
-namespace React\Promise;
+namespace Lexide\Promise\Test;
 
-use Exception;
+use Lexide\Promise\Internal\RejectedPromise;
+use PHPUnit\Framework\TestCase;
+use function Lexide\Promise\reject;
 
 class FunctionRejectTest extends TestCase
 {
-    /** @test */
-    public function shouldRejectAnException(): void
+    public function testRejectReturnsARejectedPromise(): void
     {
-        $exception = new Exception();
+        $e = new \Exception("foo");
 
-        $mock = $this->createCallableMock();
-        $mock
-            ->expects(self::once())
-            ->method('__invoke')
-            ->with(self::identicalTo($exception));
-
-        reject($exception)
-            ->then($this->expectCallableNever(), $mock);
+        $promise = reject($e);
+        $this->assertInstanceOf(RejectedPromise::class, $promise);
+        $promise->catch(function ($reason) use ($e) {
+            $this->assertSame($e, $reason);
+        });
     }
 }
